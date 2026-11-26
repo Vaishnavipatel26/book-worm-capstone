@@ -1,0 +1,186 @@
+.crumbs {
+  margin: 0 0 16px;
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(180px, 280px) 1fr;
+  gap: 32px;
+  align-items: start;
+}
+
+.info h1 {
+  margin: 0;
+  font-size: clamp(1.4rem, 3vw, 2rem);
+}
+
+.by {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+
+.price {
+  font-size: 1.8rem;
+  font-weight: 800;
+  margin: 12px 0;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.badges li {
+  font-size: 0.75rem;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 16px;
+  margin: 0 0 20px;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.buy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.section {
+  margin-top: 36px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+
+.section h2 {
+  margin: 0 0 12px;
+}
+
+.description {
+  white-space: pre-line;
+  max-width: 760px;
+}
+
+.authorRow {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.authorRow p {
+  margin: 0;
+  max-width: 760px;
+}
+
+.avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.reviews {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+}
+
+.review p {
+  margin: 8px 0 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.reviewHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.reviewHead time {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.reviewForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+  align-items: flex-start;
+}
+
+.reviewForm h3 {
+  margin: 0;
+}
+
+.reviewForm :global(.field) {
+  width: 100%;
+}
+
+.starPicker {
+  display: flex;
+  gap: 2px;
+}
+
+.starPicker button {
+  background: none;
+  border: none;
+  font-size: 1.8rem;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.starOn {
+  color: var(--star);
+}
+
+.starOff {
+  color: var(--border-strong);
+}
+
+.loginHint {
+  color: var(--muted);
+}
+
+@media (max-width: 720px) {
+  .layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+
+  .coverCol {
+    max-width: 240px;
+  }
+}
