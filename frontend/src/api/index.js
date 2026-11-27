@@ -61,5 +61,10 @@ export const ordersApi = {
   get: (id) => client.get(`/orders/${id}`).then(data),
   cancel: (id) => client.post(`/orders/${id}/cancel`).then(data),
   reorder: (id) => client.post(`/orders/${id}/reorder`).then(data),
-  pay: (id, body) => client.post(`/orders/${id}/payments`, clean(body)).then(data),
+}
+
+// /api/payments
+export const paymentsApi = {
+  initiate: (orderId, paymentMethod) => client.post('/payments/initiate', { orderId, paymentMethod }).then(data),
+  confirm: (body) => client.post('/payments/confirm', clean(body)).then(data),
 }

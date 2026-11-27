@@ -44,6 +44,42 @@
   margin: 0;
 }
 
+.badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.payBadge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+}
+
+.payPending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.payPaid {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.payRefunded {
+  background: #e0e7ff;
+  color: #3730a3;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  color: var(--ink);
+}
+
 .status {
   font-size: 0.75rem;
   font-weight: 700;

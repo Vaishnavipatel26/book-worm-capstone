@@ -65,6 +65,10 @@ public class Order {
     @Column(name = "status", length = 30)
     private OrderStatus status = OrderStatus.CONFIRMED;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 20)
+    private OrderPaymentStatus paymentStatus = OrderPaymentStatus.PENDING;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 

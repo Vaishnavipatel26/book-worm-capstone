@@ -1,4 +1,4 @@
-openapi: 3.0.3
+﻿openapi: 3.0.3
 info:
   title: Book Worm E-Bookstore API
   version: 1.0.0
@@ -15,8 +15,8 @@ info:
     * Authentication is a Bearer JWT obtained from `/auth/login`, `/auth/register` or `/auth/guest`.
     * **Guest** users may browse the catalog and use the cart. Reviews, wishlist, saved addresses,
       gift points, checkout, orders and payments require a **registered** user.
-    * Card details are never accepted by this API. Card payments use a `paymentToken`
-      issued by the PCI-compliant payment gateway SDK on the client.
+    * Demo payment gateway: card numbers, UPI ids and bank names are only inspected in memory and
+      are never stored or logged. A card number ending in `0000` is declined.
   contact:
     name: Book Worm API Support
   license:
@@ -732,8 +732,8 @@ paths:
            balance and by the payable amount before redemption.
         6. `totalAmount` = `subtotal` - `couponDiscount` + `taxAmount` + `deliveryCharge` - `giftPointsDiscount`.
 
-        The order is created with status `PENDING_PAYMENT`; call `POST /orders/{orderId}/payments`
-        to pay for it.
+        The order is created `CONFIRMED` with `paymentStatus` `PENDING`; pay it with
+        `POST /payments/initiate` followed by `POST /payments/confirm`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -841,57 +841,78 @@ paths:
           $ref: '#/components/responses/Conflict'
 
   # ------------------------------------------------------------ Payments
-  /orders/{orderId}/payments:
-    parameters:
-      - $ref: '#/components/parameters/OrderId'
+  /payments/initiate:
     post:
       tags: [Payments]
-      operationId: processPayment
-      summary: Pay for an order
+      operationId: initiatePayment
+      summary: Create a payment intent for an order
       description: >
-        Processes payment for an order in `PENDING_PAYMENT` status using CREDIT_CARD, DEBIT_CARD,
-        UPI or WALLET and returns the payment confirmation. Use `Idempotency-Key` to safely retry.
-      parameters:
-        - $ref: '#/components/parameters/IdempotencyKey'
+        Creates an `INITIATED` payment (currency INR, `transactionId` like `TXN-AB12CD34`) for an unpaid,
+        non-cancelled order. Calling it again for the same unpaid order re-uses the open intent.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/PaymentRequest'
-            examples:
-              card:
-                summary: Credit card (tokenized)
-                value:
-                  method: CREDIT_CARD
-                  paymentToken: tok_1N3xYzAbCdEf
-              upi:
-                summary: UPI
-                value:
-                  method: UPI
-                  upiId: reader@examplebank
-              wallet:
-                summary: Wallet
-                value:
-                  method: WALLET
-                  walletProvider: BOOKWORM_WALLET
+              $ref: '#/components/schemas/InitiatePaymentRequest'
       responses:
         '201':
-          description: Payment processed
+          description: Payment intent created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaymentConfirmation'
+                $ref: '#/components/schemas/PaymentResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '402':
-          description: Payment declined
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /payments/confirm:
+    post:
+      tags: [Payments]
+      operationId: confirmPayment
+      summary: Process the payment details
+      description: >
+        Marks the payment `SUCCESS` or `FAILED`. A declined payment (demo rule: card number ending in
+        `0000`) is returned with HTTP 200, status `FAILED` and a `failureReason`; the order stays `PENDING`
+        and a new payment must be initiated to retry. On `SUCCESS` the order's `paymentStatus` becomes `PAID`.
+        Error codes: `PAYMENT_NOT_PENDING`, `ORDER_CANCELLED`, `ALREADY_PAID` (409).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmPaymentRequest'
+            examples:
+              card:
+                value:
+                  transactionId: TXN-AB12CD34
+                  cardNumber: '4111 1111 1111 1111'
+              upi:
+                value:
+                  transactionId: TXN-AB12CD34
+                  upiId: reader@examplebank
+              netBanking:
+                value:
+                  transactionId: TXN-AB12CD34
+                  bankName: HDFC Bank
+      responses:
+        '200':
+          description: Payment processed (SUCCESS or FAILED)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaymentConfirmation'
+                $ref: '#/components/schemas/PaymentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1663,76 +1684,76 @@ components:
     # ---------------------------------------------------------- Payments
     PaymentMethod:
       type: string
-      enum: [CREDIT_CARD, DEBIT_CARD, UPI, WALLET]
+      enum: [CARD, UPI, NET_BANKING, COD]
     PaymentStatus:
       type: string
-      enum: [SUCCESS, FAILED, PENDING, REFUNDED]
-    PaymentRequest:
+      enum: [INITIATED, SUCCESS, FAILED, REFUNDED]
+    OrderPaymentStatus:
+      type: string
+      enum: [PENDING, PAID, REFUNDED]
+      description: Payment state of the order. Becomes PAID when a payment is confirmed SUCCESS.
+    InitiatePaymentRequest:
       type: object
-      required: [method]
+      required: [orderId, paymentMethod]
       properties:
-        method:
+        orderId:
+          type: integer
+          format: int32
+        paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
-        paymentToken:
-          type: string
-          maxLength: 255
-          description: Gateway-issued token. Required for CREDIT_CARD and DEBIT_CARD.
-        upiId:
+    ConfirmPaymentRequest:
+      type: object
+      required: [transactionId]
+      description: >
+        Details for the method chosen at initiation. Demo gateway: the card number is only inspected
+        in memory (never stored or logged) and a number ending in `0000` is declined.
+      properties:
+        transactionId:
           type: string
           maxLength: 100
-          pattern: '^[A-Za-z0-9.\-_]{2,256}@[A-Za-z]{2,64}$'
+          example: TXN-AB12CD34
+        cardNumber:
+          type: string
+          maxLength: 32
+          description: Required for CARD (12-19 digits; spaces and dashes are ignored).
+        upiId:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{2,64}@[A-Za-z]{2,64}$'
           description: Required for UPI.
-        walletProvider:
+        bankName:
           type: string
-          maxLength: 50
-          description: Required for WALLET.
-          example: BOOKWORM_WALLET
-      discriminator:
-        propertyName: method
-    PaymentSummary:
+          maxLength: 100
+          description: Required for NET_BANKING.
+    PaymentResponse:
       type: object
-      required: [paymentId, method, status, amount]
+      required: [id, orderId, paymentMethod, amount, currency, transactionId, status]
       properties:
-        paymentId:
-          type: string
-          format: uuid
-        method:
-          $ref: '#/components/schemas/PaymentMethod'
-        status:
-          $ref: '#/components/schemas/PaymentStatus'
-        amount:
-          $ref: '#/components/schemas/Money'
-    PaymentConfirmation:
-      type: object
-      required: [paymentId, orderId, method, status, amount, paidAt]
-      properties:
-        paymentId:
-          type: string
-          format: uuid
+        id:
+          type: integer
+          format: int32
         orderId:
-          type: string
-          format: uuid
-        method:
+          type: integer
+          format: int32
+        paymentMethod:
           $ref: '#/components/schemas/PaymentMethod'
-        status:
-          $ref: '#/components/schemas/PaymentStatus'
         amount:
           $ref: '#/components/schemas/Money'
         currency:
           type: string
           enum: [INR]
-        transactionReference:
+        transactionId:
           type: string
-          description: Gateway transaction reference.
-        maskedInstrument:
-          type: string
-          description: Masked card / UPI / wallet identifier.
-          example: '****1234'
-        failureReason:
-          type: string
-          description: Present when status is FAILED.
-        paidAt:
+          example: TXN-AB12CD34
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        createdAt:
           type: string
           format: date-time
-        orderStatus:
-          $ref: '#/components/schemas/OrderStatus'
+        orderPaymentStatus:
+          $ref: '#/components/schemas/OrderPaymentStatus'
+        failureReason:
+          type: string
+          nullable: true
+          description: Only present on the response of a FAILED confirmation.
+    PaymentSummary:
+      $ref: '#/components/schemas/PaymentResponse'

@@ -16,15 +16,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.bookworm.dto.OrderDto.CreateOrderRequest;
 import com.bookworm.dto.OrderDto.OrderResponse;
 import com.bookworm.dto.PageResponse;
-import com.bookworm.dto.PaymentDto.PaymentRequest;
-import com.bookworm.dto.PaymentDto.PaymentResponse;
+import com.bookworm.entity.OrderPaymentStatus;
 import com.bookworm.entity.OrderStatus;
-import com.bookworm.entity.PaymentMethod;
-import com.bookworm.entity.PaymentStatus;
 import com.bookworm.exception.ApiException;
 import com.bookworm.security.CurrentUser;
 import com.bookworm.service.OrderService;
-import com.bookworm.service.PaymentService;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -47,14 +43,12 @@ class OrderControllerTest {
 
     @Mock
     private OrderService orders;
-    @Mock
-    private PaymentService payments;
 
     private MockMvc mvc;
 
     @BeforeEach
     void setUp() {
-        mvc = mvc(new OrderController(orders, payments, new CurrentUser()));
+        mvc = mvc(new OrderController(orders, new CurrentUser()));
         authenticateAs(USER_ID, "REGISTERED");
     }
 
@@ -66,7 +60,7 @@ class OrderControllerTest {
     private static OrderResponse order(OrderStatus status) {
         return new OrderResponse(50, status, List.of(), new BigDecimal("100.00"), new BigDecimal("5.00"),
                 new BigDecimal("40.00"), BigDecimal.ZERO, null, null, null, null, new BigDecimal("145.00"), null,
-                null, PLACED, PLACED.plusHours(48), status == OrderStatus.CONFIRMED);
+                OrderPaymentStatus.PENDING, null, PLACED, PLACED.plusHours(48), status == OrderStatus.CONFIRMED);
     }
 
     @Test
@@ -188,45 +182,5 @@ class OrderControllerTest {
         mvc.perform(post("/api/orders/50/cancel"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("CANCELLATION_WINDOW_EXPIRED"));
-    }
-
-    @Test
-    @DisplayName("POST /api/orders/{id}/payments: 201 with the payment result")
-    void payForOrder() throws Exception {
-        when(payments.pay(eq(USER_ID), eq(50), any(PaymentRequest.class))).thenReturn(new PaymentResponse(70, 50,
-                PaymentMethod.UPI, new BigDecimal("145.00"), PaymentStatus.SUCCESS, "TXN-1", PLACED,
-                OrderStatus.CONFIRMED));
-
-        mvc.perform(post("/api/orders/50/payments").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"method\":\"UPI\",\"upiId\":\"asha@okbank\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.transactionRef").value("TXN-1"));
-    }
-
-    @Test
-    @DisplayName("POST /api/orders/{id}/payments: a missing method or malformed UPI id gives 400")
-    void payWithInvalidBody() throws Exception {
-        mvc.perform(post("/api/orders/50/payments").contentType(MediaType.APPLICATION_JSON).content("{}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.details[0].field").value("method"));
-        mvc.perform(post("/api/orders/50/payments").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"method\":\"UPI\",\"upiId\":\"no-at-sign\"}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.details[0].field").value("upiId"));
-
-        verifyNoInteractions(payments);
-    }
-
-    @Test
-    @DisplayName("POST /api/orders/{id}/payments: paying twice gives 409 ALREADY_PAID")
-    void payTwice() throws Exception {
-        when(payments.pay(eq(USER_ID), eq(50), any(PaymentRequest.class)))
-                .thenThrow(ApiException.conflict("ALREADY_PAID", "This order has already been paid"));
-
-        mvc.perform(post("/api/orders/50/payments").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"method\":\"WALLET\",\"walletProvider\":\"Paytm\"}"))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("ALREADY_PAID"));
     }
 }

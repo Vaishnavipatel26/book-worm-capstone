@@ -4,12 +4,9 @@ import com.bookworm.dto.OrderDto.CreateOrderRequest;
 import com.bookworm.dto.OrderDto.OrderResponse;
 import com.bookworm.dto.OrderDto.ReorderResponse;
 import com.bookworm.dto.PageResponse;
-import com.bookworm.dto.PaymentDto.PaymentRequest;
-import com.bookworm.dto.PaymentDto.PaymentResponse;
 import com.bookworm.entity.OrderStatus;
 import com.bookworm.security.CurrentUser;
 import com.bookworm.service.OrderService;
-import com.bookworm.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -35,12 +32,10 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrderController {
 
     private final OrderService orders;
-    private final PaymentService payments;
     private final CurrentUser currentUser;
 
-    public OrderController(OrderService orders, PaymentService payments, CurrentUser currentUser) {
+    public OrderController(OrderService orders, CurrentUser currentUser) {
         this.orders = orders;
-        this.payments = payments;
         this.currentUser = currentUser;
     }
 
@@ -48,7 +43,8 @@ public class OrderController {
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Create an order from the cart",
             description = "total = subtotal - coupon discount + tax + delivery - gift point value. "
-                    + "The order is CONFIRMED immediately; pay it with POST /api/orders/{id}/payments.")
+                    + "The order is CONFIRMED immediately; pay it with POST /api/payments/initiate and "
+                    + "POST /api/payments/confirm.")
     public OrderResponse create(@Valid @RequestBody CreateOrderRequest request) {
         return orders.create(currentUser.requireRegistered(), request);
     }
@@ -78,12 +74,5 @@ public class OrderController {
                     + "Otherwise returns 409.")
     public OrderResponse cancel(@PathVariable int id) {
         return orders.cancel(currentUser.requireRegistered(), id);
-    }
-
-    @PostMapping("/{id}/payments")
-    @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Pay for an order (CREDIT_CARD, DEBIT_CARD, UPI, WALLET)")
-    public PaymentResponse pay(@PathVariable int id, @Valid @RequestBody PaymentRequest request) {
-        return payments.pay(currentUser.requireRegistered(), id, request);
     }
 }

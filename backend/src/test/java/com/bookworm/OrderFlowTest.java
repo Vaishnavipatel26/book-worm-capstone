@@ -120,7 +120,7 @@ class OrderFlowTest extends AbstractIntegrationTest {
         addToCart(user, 2, 1);
         addToCart(user, 1, 1);
         int orderId = createOrder(user, address, "WELCOME10", 50).read("$.id", Integer.class);
-        pay(user, orderId).andExpect(status().isCreated());
+        pay(user, orderId).andExpect(status().isOk());
         assertThat(giftPoints(user)).isEqualTo(150);
 
         clock.advance(Duration.ofHours(47).plusMinutes(59));
@@ -128,7 +128,8 @@ class OrderFlowTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CANCELLED"))
                 .andExpect(jsonPath("$.cancellable").value(false))
-                .andExpect(jsonPath("$.payment.status").value("REFUNDED"));
+                .andExpect(jsonPath("$.payment.status").value("REFUNDED"))
+                .andExpect(jsonPath("$.paymentStatus").value("REFUNDED"));
 
         assertThat(giftPoints(user)).isEqualTo(200); // 50 redeemed points are given back
         assertThat(jdbc.queryForObject("select status from payments where order_id = ?", String.class, orderId))
@@ -199,26 +200,76 @@ class OrderFlowTest extends AbstractIntegrationTest {
 
     // ------------------------------------------------------------------ payment
 
-    private org.springframework.test.web.servlet.ResultActions pay(Session s, int orderId) throws Exception {
-        return mvc.perform(post("/api/orders/{id}/payments", orderId).header("Authorization", s.bearer())
+    private org.springframework.test.web.servlet.ResultActions initiate(Session s, int orderId, String method)
+            throws Exception {
+        return mvc.perform(post("/api/payments/initiate").header("Authorization", s.bearer())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"method\":\"UPI\",\"upiId\":\"reader@examplebank\"}"));
+                .content("{\"orderId\":%d,\"paymentMethod\":\"%s\"}".formatted(orderId, method)));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions confirm(Session s, String transactionId, String details)
+            throws Exception {
+        return mvc.perform(post("/api/payments/confirm").header("Authorization", s.bearer())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"transactionId\":\"%s\"%s}".formatted(transactionId, details)));
+    }
+
+    private String initiateTransaction(Session s, int orderId, String method) throws Exception {
+        return read(initiate(s, orderId, method).andExpect(status().isCreated()).andReturn().getResponse()
+                .getContentAsString()).read("$.transactionId", String.class);
+    }
+
+    /** Initiates and confirms a UPI payment; returns the confirm response. */
+    private org.springframework.test.web.servlet.ResultActions pay(Session s, int orderId) throws Exception {
+        return confirm(s, initiateTransaction(s, orderId, "UPI"), ",\"upiId\":\"reader@examplebank\"");
     }
 
     @Test
-    void paymentReturnsConfirmationAndCannotBeRepeated() throws Exception {
+    void paymentIsInitiatedConfirmedAndCannotBeRepeated() throws Exception {
+        Session user = register();
+        int address = createAddress(user);
+        addToCart(user, 2, 1);
+        int orderId = createOrder(user, address, null, 0).read("$.id", Integer.class);
+        assertThat(getJson("/api/orders/" + orderId, user).<String>read("$.paymentStatus")).isEqualTo("PENDING");
+
+        initiate(user, orderId, "UPI").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("INITIATED"))
+                .andExpect(jsonPath("$.currency").value("INR"))
+                .andExpect(jsonPath("$.amount").value(353.95))
+                .andExpect(jsonPath("$.transactionId").value(org.hamcrest.Matchers.matchesPattern("TXN-[0-9A-F]{8}")));
+        pay(user, orderId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.paymentMethod").value("UPI"))
+                .andExpect(jsonPath("$.orderPaymentStatus").value("PAID"));
+
+        var order = getJson("/api/orders/" + orderId, user);
+        assertThat(order.<String>read("$.paymentStatus")).isEqualTo("PAID");
+        assertThat(order.<String>read("$.payment.transactionId")).startsWith("TXN-");
+        initiate(user, orderId, "UPI").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALREADY_PAID"));
+    }
+
+    @Test
+    void cardEndingInZerosIsDeclinedAndCanBeRetried() throws Exception {
         Session user = register();
         int address = createAddress(user);
         addToCart(user, 2, 1);
         int orderId = createOrder(user, address, null, 0).read("$.id", Integer.class);
 
-        pay(user, orderId).andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.method").value("UPI"))
-                .andExpect(jsonPath("$.amount").value(353.95))
-                .andExpect(jsonPath("$.transactionRef").isNotEmpty())
-                .andExpect(jsonPath("$.orderStatus").value("CONFIRMED"));
-        pay(user, orderId).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ALREADY_PAID"));
+        String declined = initiateTransaction(user, orderId, "CARD");
+        confirm(user, declined, ",\"cardNumber\":\"4111 1111 1111 0000\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.orderPaymentStatus").value("PENDING"))
+                .andExpect(jsonPath("$.failureReason").isNotEmpty());
+        confirm(user, declined, ",\"cardNumber\":\"4111111111111111\"").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAYMENT_NOT_PENDING"));
+
+        String retry = initiateTransaction(user, orderId, "CARD");
+        assertThat(retry).isNotEqualTo(declined);
+        confirm(user, retry, ",\"cardNumber\":\"4111111111111111\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"));
+        assertThat(jdbc.queryForObject("select payment_status from orders where id = ?", String.class, orderId))
+                .isEqualTo("PAID");
     }
 
     @Test
@@ -228,17 +279,48 @@ class OrderFlowTest extends AbstractIntegrationTest {
         addToCart(user, 2, 1);
         int orderId = createOrder(user, address, null, 0).read("$.id", Integer.class);
 
-        for (String body : new String[] {
-                "{\"method\":\"CREDIT_CARD\"}", "{\"method\":\"DEBIT_CARD\"}", "{\"method\":\"UPI\"}",
-                "{\"method\":\"WALLET\"}", "{\"method\":\"BITCOIN\"}", "{}"}) {
-            mvc.perform(post("/api/orders/{id}/payments", orderId).header("Authorization", user.bearer())
+        for (String body : new String[] {"{\"orderId\":%d}".formatted(orderId),
+                "{\"orderId\":%d,\"paymentMethod\":\"BITCOIN\"}".formatted(orderId),
+                "{\"paymentMethod\":\"UPI\"}", "{\"orderId\":%d,\"paymentMethod\":\"WALLET\"}".formatted(orderId)}) {
+            mvc.perform(post("/api/payments/initiate").header("Authorization", user.bearer())
                             .contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest());
         }
-        mvc.perform(post("/api/orders/{id}/payments", orderId).header("Authorization", user.bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"method\":\"CREDIT_CARD\",\"paymentToken\":\"tok_123\"}"))
-                .andExpect(status().isCreated());
+        String card = initiateTransaction(user, orderId, "CARD");
+        confirm(user, card, "").andExpect(status().isBadRequest());
+        confirm(user, card, ",\"cardNumber\":\"12\"").andExpect(status().isBadRequest());
+        confirm(user, card, ",\"cardNumber\":\"4111-1111-1111-1111\"").andExpect(status().isOk());
+    }
+
+    @Test
+    void cashOnDeliveryAndNetBankingSucceed() throws Exception {
+        Session user = register();
+        int address = createAddress(user);
+        addToCart(user, 2, 1);
+        int cod = createOrder(user, address, null, 0).read("$.id", Integer.class);
+        confirm(user, initiateTransaction(user, cod, "COD"), "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"));
+
+        addToCart(user, 1, 1);
+        int bank = createOrder(user, address, null, 0).read("$.id", Integer.class);
+        String txn = initiateTransaction(user, bank, "NET_BANKING");
+        confirm(user, txn, "").andExpect(status().isBadRequest());
+        confirm(user, txn, ",\"bankName\":\"HDFC Bank\"").andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCESS"));
+    }
+
+    @Test
+    void usersCannotPayEachOthersOrders() throws Exception {
+        Session owner = register();
+        Session intruder = register();
+        int address = createAddress(owner);
+        addToCart(owner, 1, 1);
+        int orderId = createOrder(owner, address, null, 0).read("$.id", Integer.class);
+        String txn = initiateTransaction(owner, orderId, "COD");
+
+        initiate(intruder, orderId, "COD").andExpect(status().isNotFound());
+        confirm(intruder, txn, "").andExpect(status().isNotFound());
+        confirm(owner, "TXN-UNKNOWN", "").andExpect(status().isNotFound());
     }
 
     @Test
@@ -249,7 +331,8 @@ class OrderFlowTest extends AbstractIntegrationTest {
         int orderId = createOrder(user, address, null, 0).read("$.id", Integer.class);
         mvc.perform(post("/api/orders/{id}/cancel", orderId).header("Authorization", user.bearer()))
                 .andExpect(status().isOk());
-        pay(user, orderId).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ORDER_CANCELLED"));
+        initiate(user, orderId, "UPI").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_CANCELLED"));
     }
 
     // ------------------------------------------------------------------ reorder

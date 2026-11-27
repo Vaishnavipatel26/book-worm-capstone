@@ -24,6 +24,7 @@ import com.bookworm.entity.BookFormat;
 import com.bookworm.entity.CartItem;
 import com.bookworm.entity.Order;
 import com.bookworm.entity.OrderItem;
+import com.bookworm.entity.OrderPaymentStatus;
 import com.bookworm.entity.OrderStatus;
 import com.bookworm.entity.Payment;
 import com.bookworm.entity.PaymentMethod;
@@ -132,10 +133,10 @@ class OrderServiceTest {
         payment.setId(70);
         payment.setOrder(order);
         payment.setPaymentMethod(PaymentMethod.UPI);
-        payment.setPayableAmount(order.getTotalAmount());
+        payment.setAmount(order.getTotalAmount());
         payment.setStatus(status);
-        payment.setTransactionRef("TXN-1");
-        payment.setPaidAt(NOW.minusHours(1));
+        payment.setTransactionId("TXN-1");
+        payment.setCreatedAt(NOW.minusHours(1));
         return payment;
     }
 
@@ -309,7 +310,8 @@ class OrderServiceTest {
         PageResponse<OrderResponse> result = service.list(USER_ID, null, 0, 20);
 
         assertThat(result.totalElements()).isEqualTo(1);
-        assertThat(result.content().get(0).payment().transactionRef()).isEqualTo("TXN-1");
+        assertThat(result.content().get(0).payment().transactionId()).isEqualTo("TXN-1");
+        assertThat(result.content().get(0).paymentStatus()).isEqualTo(OrderPaymentStatus.PENDING);
         verify(orders, never()).findByUserIdAndStatus(any(), any(), any());
     }
 
@@ -352,6 +354,7 @@ class OrderServiceTest {
     @DisplayName("cancel: a recent CONFIRMED order is cancelled and its successful payment refunded")
     void cancelRefundsPayment() {
         Order order = order(OrderStatus.CONFIRMED, NOW.minusHours(2));
+        order.setPaymentStatus(OrderPaymentStatus.PAID);
         Payment paid = payment(order, PaymentStatus.SUCCESS);
         when(orders.findForUpdateByIdAndUserId(50, USER_ID)).thenReturn(Optional.of(order));
         when(payments.findByOrderIdOrderByIdAsc(50)).thenReturn(List.of(paid));
@@ -360,6 +363,7 @@ class OrderServiceTest {
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(paid.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
+        assertThat(response.paymentStatus()).isEqualTo(OrderPaymentStatus.REFUNDED);
         assertThat(response.status()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(response.cancellable()).isFalse();
         verify(orders).flush();

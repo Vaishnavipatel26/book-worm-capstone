@@ -36,25 +36,42 @@ export const SORT_OPTIONS = [
   { value: 'rating', label: 'Top rated' },
 ]
 export const PAYMENT_METHODS = [
-  { value: 'CREDIT_CARD', label: 'Credit card' },
-  { value: 'DEBIT_CARD', label: 'Debit card' },
-  { value: 'UPI', label: 'UPI' },
-  { value: 'WALLET', label: 'Wallet' },
+  { value: 'CARD', label: 'Credit / Debit card' },
+  { value: 'UPI', label: 'UPI ID' },
+  { value: 'NET_BANKING', label: 'Net banking' },
+  { value: 'COD', label: 'Cash on delivery' },
 ]
-export const WALLET_PROVIDERS = ['Paytm', 'PhonePe', 'Amazon Pay', 'Google Pay']
+export const BANKS = ['HDFC Bank', 'ICICI Bank', 'State Bank of India', 'Axis Bank', 'Kotak Mahindra Bank']
 export const UPI_REGEX = /^[A-Za-z0-9._-]{2,64}@[A-Za-z]{2,64}$/
 export const MAX_QUANTITY = 20
 
-/** Builds the PaymentRequest body. Card details are never collected; a gateway token is sent instead. */
-export function buildPaymentRequest({ method, upiId, walletProvider }) {
-  if (method === 'UPI') {
-    if (!UPI_REGEX.test(upiId || '')) throw new Error('Enter a valid UPI id, e.g. name@bank')
-    return { method, upiId }
+export function paymentMethodLabel(method) {
+  return PAYMENT_METHODS.find((m) => m.value === method)?.label ?? method
+}
+
+/** Groups a card number in blocks of four while typing: "4111111111111111" -> "4111 1111 1111 1111". */
+export function formatCardNumber(value) {
+  return value
+    .replace(/\D/g, '')
+    .slice(0, 19)
+    .replace(/(.{4})/g, '$1 ')
+    .trim()
+}
+
+/**
+ * Validates the method-specific details collected by the payment modal. Returns an error message or ''.
+ * Only the fields the backend needs are ever sent; expiry, CVV and name stay in the browser.
+ */
+export function validatePaymentDetails(method, d) {
+  if (method === 'CARD') {
+    const digits = d.cardNumber.replace(/\D/g, '')
+    if (digits.length < 12 || digits.length > 19) return 'Enter a valid card number'
+    const match = /^(\d{2})\s*\/\s*(\d{2})$/.exec(d.expiry)
+    if (!match || Number(match[1]) < 1 || Number(match[1]) > 12) return 'Enter the expiry as MM/YY'
+    if (!/^\d{3,4}$/.test(d.cvv)) return 'Enter the 3 or 4 digit CVV'
+    if (!d.cardName.trim()) return 'Enter the name on the card'
   }
-  if (method === 'WALLET') {
-    if (!walletProvider) throw new Error('Select a wallet provider')
-    return { method, walletProvider }
-  }
-  // Placeholder for the token a payment-gateway client SDK would issue.
-  return { method, paymentToken: `tok_${crypto.randomUUID()}` }
+  if (method === 'UPI' && !UPI_REGEX.test(d.upiId)) return 'Enter a valid UPI id, e.g. name@bank'
+  if (method === 'NET_BANKING' && !d.bankName) return 'Select your bank'
+  return ''
 }

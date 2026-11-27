@@ -87,6 +87,7 @@ CREATE TABLE orders (
     coupon_code VARCHAR(50),
     total_amount NUMERIC(10, 2) NOT NULL,
     status VARCHAR(30) DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'SHIPPED', 'DELIVERED', 'CANCELLED')),
+    payment_status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (payment_status IN ('PENDING', 'PAID', 'REFUNDED')),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -101,9 +102,10 @@ CREATE TABLE order_items (
 CREATE TABLE payments (
     id SERIAL PRIMARY KEY,
     order_id INT REFERENCES orders(id) ON DELETE CASCADE,
-    payment_method VARCHAR(30) CHECK (payment_method IN ('CREDIT_CARD', 'DEBIT_CARD', 'UPI', 'WALLET')),
-    payable_amount NUMERIC(10, 2) NOT NULL,
-    status VARCHAR(20) DEFAULT 'SUCCESS' CHECK (status IN ('SUCCESS', 'FAILED', 'REFUNDED')),
-    transaction_ref VARCHAR(100) UNIQUE,
-    paid_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    payment_method VARCHAR(30) CHECK (payment_method IN ('CARD', 'UPI', 'NET_BANKING', 'COD')),
+    amount NUMERIC(10, 2) NOT NULL,
+    currency VARCHAR(3) NOT NULL DEFAULT 'INR',
+    transaction_id VARCHAR(100) UNIQUE,
+    status VARCHAR(20) DEFAULT 'INITIATED' CHECK (status IN ('INITIATED', 'SUCCESS', 'FAILED', 'REFUNDED')),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

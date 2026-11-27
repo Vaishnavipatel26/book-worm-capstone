@@ -3,10 +3,18 @@ import { Link } from 'react-router-dom'
 import { ordersApi } from '../api'
 import { EmptyState, ErrorMessage, Spinner } from '../components/Feedback'
 import PaymentFields from '../components/PaymentFields'
+import PaymentModal from '../components/PaymentModal'
 import useApi from '../hooks/useApi'
 import useStore from '../hooks/useStore'
 import useToast from '../hooks/useToast'
-import { ORDER_STATUSES, ORDER_STEPS, buildPaymentRequest, formatDate, formatPrice, getErrorMessage } from '../utils/format'
+import {
+  ORDER_STATUSES,
+  ORDER_STEPS,
+  formatDate,
+  formatPrice,
+  getErrorMessage,
+  paymentMethodLabel,
+} from '../utils/format'
 import styles from './OrdersPage.module.css'
 
 function StatusTracker({ status }) {
@@ -26,30 +34,36 @@ function StatusTracker({ status }) {
   )
 }
 
+const PAYMENT_BADGE = { PENDING: styles.payPending, PAID: styles.payPaid, REFUNDED: styles.payRefunded }
+
+function PaymentBadge({ status }) {
+  return <span className={`${styles.payBadge} ${PAYMENT_BADGE[status] ?? ''}`}>{status}</span>
+}
+
 function PayNow({ order, onPaid }) {
   const toast = useToast()
-  const [payment, setPayment] = useState({ method: 'CREDIT_CARD', upiId: '', walletProvider: '' })
-  const [busy, setBusy] = useState(false)
-
-  const pay = async () => {
-    setBusy(true)
-    try {
-      await ordersApi.pay(order.id, buildPaymentRequest(payment))
-      toast.success(`Payment received for order #${order.id}`)
-      onPaid()
-    } catch (e) {
-      toast.error(e.response ? getErrorMessage(e) : e.message)
-      setBusy(false)
-    }
-  }
+  const [method, setMethod] = useState('CARD')
+  const [open, setOpen] = useState(false)
 
   return (
     <div className={styles.payNow}>
       <h4>Payment pending</h4>
-      <PaymentFields value={payment} onChange={setPayment} />
-      <button type="button" className="btn btn-primary" disabled={busy} onClick={pay}>
-        {busy ? 'Processing…' : `Pay ${formatPrice(order.totalAmount)}`}
+      <PaymentFields value={method} onChange={setMethod} />
+      <button type="button" className="btn btn-primary" onClick={() => setOpen(true)}>
+        {`Pay ${formatPrice(order.totalAmount)}`}
       </button>
+      {open && (
+        <PaymentModal
+          order={order}
+          method={method}
+          onClose={() => setOpen(false)}
+          onPaid={() => {
+            setOpen(false)
+            toast.success(`Payment received for order #${order.id}`)
+            onPaid()
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -89,7 +103,7 @@ function OrderCard({ order, onChanged }) {
     }
   }
 
-  const unpaid = !order.payment && order.status !== 'CANCELLED'
+  const unpaid = order.paymentStatus === 'PENDING' && order.status !== 'CANCELLED'
 
   return (
     <li className={styles.order}>
@@ -98,7 +112,10 @@ function OrderCard({ order, onChanged }) {
           <strong>Order #{order.id}</strong>
           <span className={styles.muted}> · {formatDate(order.createdAt)}</span>
         </div>
-        <span className={`${styles.status} ${styles[order.status]}`}>{order.status}</span>
+        <div className={styles.badges}>
+          <span className={`${styles.status} ${styles[order.status]}`}>{order.status}</span>
+          <PaymentBadge status={order.paymentStatus} />
+        </div>
       </header>
 
       <StatusTracker status={order.status} />
@@ -138,11 +155,18 @@ function OrderCard({ order, onChanged }) {
           {order.address.city}, {order.address.state} {order.address.pin}
         </p>
       )}
-      {order.payment && (
-        <p className={styles.muted}>
-          Payment: {order.payment.method.replace('_', ' ')} · {order.payment.status} · Ref {order.payment.transactionRef}
-        </p>
-      )}
+      <p className={styles.muted}>
+        Payment: <PaymentBadge status={order.paymentStatus} />
+        {order.payment && (
+          <>
+            {' '}
+            · {paymentMethodLabel(order.payment.paymentMethod)}
+            {' · Transaction ID '}
+            <span className={styles.mono}>{order.payment.transactionId}</span>
+            {order.payment.status === 'FAILED' && ' (last attempt failed)'}
+          </>
+        )}
+      </p>
 
       {unpaid && <PayNow order={order} onPaid={onChanged} />}
 

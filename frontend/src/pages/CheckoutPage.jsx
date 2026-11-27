@@ -4,10 +4,11 @@ import { ordersApi, userApi } from '../api'
 import AddressForm from '../components/AddressForm'
 import { EmptyState, ErrorMessage, Spinner } from '../components/Feedback'
 import PaymentFields from '../components/PaymentFields'
+import PaymentModal from '../components/PaymentModal'
 import useApi from '../hooks/useApi'
 import useStore from '../hooks/useStore'
 import useToast from '../hooks/useToast'
-import { buildPaymentRequest, formatPrice, getErrorMessage } from '../utils/format'
+import { formatPrice, getErrorMessage } from '../utils/format'
 import styles from './CheckoutPage.module.css'
 
 export default function CheckoutPage() {
@@ -18,15 +19,17 @@ export default function CheckoutPage() {
 
   const [chosenId, setChosenId] = useState(null)
   const [adding, setAdding] = useState(false)
-  const [payment, setPayment] = useState({ method: 'CREDIT_CARD', upiId: '', walletProvider: '' })
+  const [method, setMethod] = useState('CARD')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // The order that was placed and is waiting for payment in the modal.
+  const [placed, setPlaced] = useState(null)
 
   if (addresses.loading) return <Spinner label="Loading checkout…" />
   if (addresses.error) {
     return <ErrorMessage message={getErrorMessage(addresses.error)} onRetry={addresses.reload} />
   }
-  if (!cart || cart.items.length === 0) {
+  if (!placed && (!cart || cart.items.length === 0)) {
     return (
       <EmptyState title="Your cart is empty">
         <p>
@@ -42,32 +45,39 @@ export default function CheckoutPage() {
 
   const placeOrder = async () => {
     setError('')
-    let paymentBody
-    try {
-      paymentBody = buildPaymentRequest(payment)
-    } catch (e) {
-      setError(e.message)
-      return
-    }
     setBusy(true)
-    let order
     try {
-      order = await ordersApi.create({ addressId })
+      const order = await ordersApi.create({ addressId })
+      // The order exists and the cart is now empty on the server; payment happens in the modal.
+      setCart({ items: [], itemCount: 0, subtotal: 0 })
+      setPlaced(order)
     } catch (e) {
       setError(getErrorMessage(e))
+    } finally {
       setBusy(false)
-      return
     }
-    // The order exists and the cart is now empty on the server.
-    setCart({ items: [], itemCount: 0, subtotal: 0 })
-    try {
-      await ordersApi.pay(order.id, paymentBody)
-      toast.success(`Order #${order.id} placed and paid`)
-    } catch (e) {
-      toast.error(`Order #${order.id} was placed but payment failed: ${getErrorMessage(e)}`)
-    }
-    navigate('/orders', { replace: true })
   }
+
+  const goToOrders = () => navigate('/orders', { replace: true })
+
+  const paymentModal = placed && (
+    <PaymentModal
+      order={placed}
+      method={method}
+      onClose={() => {
+        toast.error(`Order #${placed.id} is placed but unpaid. You can pay from your orders.`)
+        goToOrders()
+      }}
+      onPaid={(result) => {
+        toast.success(
+          result.paymentMethod === 'COD'
+            ? `Order #${placed.id} confirmed – pay on delivery`
+            : `Payment received for order #${placed.id}`,
+        )
+        goToOrders()
+      }}
+    />
+  )
 
   return (
     <div>
@@ -124,26 +134,30 @@ export default function CheckoutPage() {
 
           <section className={styles.panel}>
             <h2>2. Payment method</h2>
-            <PaymentFields value={payment} onChange={setPayment} />
+            <PaymentFields value={method} onChange={setMethod} />
           </section>
         </div>
 
         <aside className={styles.summary}>
           <h2>Order summary</h2>
-          <ul className={styles.items}>
-            {cart.items.map((i) => (
-              <li key={i.id}>
-                <span>
-                  {i.book.title} × {i.quantity}
-                </span>
-                <span>{formatPrice(i.lineTotal)}</span>
-              </li>
-            ))}
-          </ul>
-          <div className={styles.total}>
-            <span>Subtotal</span>
-            <span>{formatPrice(cart.subtotal)}</span>
-          </div>
+          {cart?.items?.length > 0 && (
+            <>
+              <ul className={styles.items}>
+                {cart.items.map((i) => (
+                  <li key={i.id}>
+                    <span>
+                      {i.book.title} × {i.quantity}
+                    </span>
+                    <span>{formatPrice(i.lineTotal)}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className={styles.total}>
+                <span>Subtotal</span>
+                <span>{formatPrice(cart.subtotal)}</span>
+              </div>
+            </>
+          )}
           <p className={styles.note}>Tax and delivery charges are added when the order is placed.</p>
           {error && (
             <p className="alert alert-error" role="alert">
@@ -153,13 +167,14 @@ export default function CheckoutPage() {
           <button
             type="button"
             className="btn btn-primary btn-block"
-            disabled={busy || !addressId}
+            disabled={busy || !addressId || Boolean(placed)}
             onClick={placeOrder}
           >
-            {busy ? 'Placing order…' : 'Place order'}
+            {busy ? 'Placing order…' : 'Place order & pay'}
           </button>
         </aside>
       </div>
+      {paymentModal}
     </div>
   )
 }

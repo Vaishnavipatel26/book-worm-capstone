@@ -18,12 +18,15 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
+/** One payment attempt for an order. Card numbers, UPI ids and bank names are never stored. */
 @Entity
 @Table(name = "payments")
 @Getter
 @Setter
 @NoArgsConstructor
 public class Payment {
+
+    public static final String DEFAULT_CURRENCY = "INR";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -37,23 +40,26 @@ public class Payment {
     @Column(name = "payment_method", length = 30)
     private PaymentMethod paymentMethod;
 
-    @Column(name = "payable_amount", nullable = false, precision = 10, scale = 2)
-    private BigDecimal payableAmount;
+    @Column(name = "amount", nullable = false, precision = 10, scale = 2)
+    private BigDecimal amount;
+
+    @Column(name = "currency", nullable = false, length = 3)
+    private String currency = DEFAULT_CURRENCY;
+
+    @Column(name = "transaction_id", unique = true, length = 100)
+    private String transactionId;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", length = 20)
-    private PaymentStatus status = PaymentStatus.SUCCESS;
+    private PaymentStatus status = PaymentStatus.INITIATED;
 
-    @Column(name = "transaction_ref", unique = true, length = 100)
-    private String transactionRef;
-
-    @Column(name = "paid_at")
-    private LocalDateTime paidAt;
+    @Column(name = "created_at")
+    private LocalDateTime createdAt;
 
     @PrePersist
     void onCreate() {
-        if (paidAt == null) {
-            paidAt = LocalDateTime.now();
+        if (createdAt == null) {
+            createdAt = LocalDateTime.now();
         }
     }
 }

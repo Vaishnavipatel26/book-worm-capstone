@@ -4,6 +4,7 @@ import com.bookworm.dto.AddressDto.AddressResponse;
 import com.bookworm.dto.CartDto.CartResponse;
 import com.bookworm.dto.PaymentDto.PaymentResponse;
 import com.bookworm.entity.OrderItem;
+import com.bookworm.entity.OrderPaymentStatus;
 import com.bookworm.entity.OrderStatus;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -47,8 +48,8 @@ public final class OrderDto {
                                 BigDecimal tax, BigDecimal deliveryCharges, BigDecimal discountAmount,
                                 String couponCode, BigDecimal couponDiscount, Integer giftPointsRedeemed,
                                 BigDecimal giftPointsDiscount, BigDecimal totalAmount, AddressResponse address,
-                                PaymentResponse payment, LocalDateTime createdAt, LocalDateTime cancellableUntil,
-                                boolean cancellable) {
+                                OrderPaymentStatus paymentStatus, PaymentResponse payment, LocalDateTime createdAt,
+                                LocalDateTime cancellableUntil, boolean cancellable) {
     }
 
     /** Result of "Buy It Again". {@code skippedItems} counts order lines whose book no longer exists. */

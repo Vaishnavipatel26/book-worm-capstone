@@ -12,6 +12,7 @@ import com.bookworm.entity.BookFormat;
 import com.bookworm.entity.CartItem;
 import com.bookworm.entity.Order;
 import com.bookworm.entity.OrderItem;
+import com.bookworm.entity.OrderPaymentStatus;
 import com.bookworm.entity.OrderStatus;
 import com.bookworm.entity.Payment;
 import com.bookworm.entity.PaymentStatus;
@@ -176,6 +177,9 @@ public class OrderService {
         List<Payment> orderPayments = payments.findByOrderIdOrderByIdAsc(orderId);
         orderPayments.stream().filter(p -> p.getStatus() == PaymentStatus.SUCCESS)
                 .forEach(p -> p.setStatus(PaymentStatus.REFUNDED));
+        if (order.getPaymentStatus() == OrderPaymentStatus.PAID) {
+            order.setPaymentStatus(OrderPaymentStatus.REFUNDED);
+        }
 
         int restore = pricing.pointsToRestore(order.getSubtotal(), order.getCouponCode(), order.getDiscountAmount());
         if (restore > 0) {
@@ -203,7 +207,7 @@ public class OrderService {
                 quote == null ? null : quote.giftPointsRedeemed(),
                 quote == null ? null : quote.giftPointsDiscount(),
                 order.getTotalAmount(), address == null ? null : AddressResponse.from(address),
-                latest == null ? null : PaymentResponse.from(latest), order.getCreatedAt(),
+                order.getPaymentStatus(), latest == null ? null : PaymentResponse.from(latest), order.getCreatedAt(),
                 order.getCreatedAt().plus(CANCELLATION_WINDOW), cancellable);
     }
 }
